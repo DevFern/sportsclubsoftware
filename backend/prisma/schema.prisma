@@ -1,0 +1,614 @@
+// This is your Prisma schema file
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Core Models
+
+model User {
+  id                String              @id @default(uuid())
+  email             String              @unique
+  password          String
+  firstName         String
+  lastName          String
+  phone             String?
+  avatar            String?
+  role              UserRole            @default(MEMBER)
+  verified          Boolean             @default(false)
+  verificationToken String?
+  resetToken        String?
+  resetTokenExpiry  DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  // Relationships
+  memberships       OrganizationMember[]
+  teamMemberships   TeamMember[]
+  coachingTeams     Team[]              @relation("TeamCoach")
+  sentMessages      Message[]           @relation("MessageSender")
+  receivedMessages  MessageRecipient[]
+  attendance        Attendance[]
+  evaluations       Evaluation[]        @relation("EvaluatedPlayer")
+  givenEvaluations  Evaluation[]        @relation("Evaluator")
+  volunteerSlots    VolunteerSlot[]
+  payments          Payment[]
+  registrations     Registration[]
+  notifications     Notification[]
+
+  @@index([email])
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  COACH
+  MEMBER
+  PARENT
+  VOLUNTEER
+}
+
+model Organization {
+  id                String              @id @default(uuid())
+  name              String
+  slug              String              @unique
+  description       String?
+  logo              String?
+  sport             String
+  address           String?
+  city              String?
+  state             String?
+  country           String
+  zipCode           String?
+  phone             String?
+  email             String?
+  website           String?
+  timezone          String              @default("UTC")
+  currency          String              @default("USD")
+  active            Boolean             @default(true)
+  stripeAccountId   String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  // Relationships
+  members           OrganizationMember[]
+  teams             Team[]
+  seasons           Season[]
+  facilities        Facility[]
+  events            Event[]
+  tournaments       Tournament[]
+  equipment         Equipment[]
+  registrationForms RegistrationForm[]
+  documents         Document[]
+
+  @@index([slug])
+}
+
+model OrganizationMember {
+  id             String       @id @default(uuid())
+  userId         String
+  organizationId String
+  role           MemberRole
+  position       String?
+  jerseyNumber   Int?
+  joinedAt       DateTime     @default(now())
+  active         Boolean      @default(true)
+
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+}
+
+enum MemberRole {
+  ADMIN
+  COACH
+  PLAYER
+  PARENT
+  VOLUNTEER
+  STAFF
+}
+
+model Season {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  startDate      DateTime
+  endDate        DateTime
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  teams          Team[]
+  registrations  Registration[]
+
+  @@index([organizationId])
+}
+
+model Team {
+  id             String       @id @default(uuid())
+  organizationId String
+  seasonId       String?
+  name           String
+  ageGroup       String?
+  division       String?
+  coachId        String?
+  logo           String?
+  color          String?
+  maxPlayers     Int?
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  season         Season?      @relation(fields: [seasonId], references: [id], onDelete: SetNull)
+  coach          User?        @relation("TeamCoach", fields: [coachId], references: [id], onDelete: SetNull)
+  members        TeamMember[]
+  homeEvents     Event[]      @relation("HomeTeam")
+  awayEvents     Event[]      @relation("AwayTeam")
+  attendance     Attendance[]
+  standings      Standing[]
+
+  @@index([organizationId, seasonId])
+}
+
+model TeamMember {
+  id           String     @id @default(uuid())
+  teamId       String
+  userId       String
+  role         TeamRole
+  jerseyNumber Int?
+  position     String?
+  joinedAt     DateTime   @default(now())
+  active       Boolean    @default(true)
+
+  team         Team       @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+  @@index([teamId])
+}
+
+enum TeamRole {
+  PLAYER
+  ASSISTANT_COACH
+  MANAGER
+}
+
+model Facility {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  type           FacilityType
+  address        String?
+  capacity       Int?
+  amenities      String[]
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  events         Event[]
+
+  @@index([organizationId])
+}
+
+enum FacilityType {
+  FIELD
+  COURT
+  RINK
+  POOL
+  GYM
+  STADIUM
+  OTHER
+}
+
+model Event {
+  id             String        @id @default(uuid())
+  organizationId String
+  title          String
+  description    String?
+  type           EventType
+  startTime      DateTime
+  endTime        DateTime
+  allDay         Boolean       @default(false)
+  homeTeamId     String?
+  awayTeamId     String?
+  facilityId     String?
+  opponent       String?
+  uniform        String?
+  notes          String?
+  canceled       Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  homeTeam       Team?         @relation("HomeTeam", fields: [homeTeamId], references: [id], onDelete: SetNull)
+  awayTeam       Team?         @relation("AwayTeam", fields: [awayTeamId], references: [id], onDelete: SetNull)
+  facility       Facility?     @relation(fields: [facilityId], references: [id], onDelete: SetNull)
+  attendance     Attendance[]
+  rsvps          RSVP[]
+  volunteers     VolunteerSlot[]
+  gameResult     GameResult?
+
+  @@index([organizationId, startTime])
+  @@index([homeTeamId])
+}
+
+enum EventType {
+  GAME
+  PRACTICE
+  TOURNAMENT
+  MEETING
+  FUNDRAISER
+  SOCIAL
+  OTHER
+}
+
+model RSVP {
+  id        String       @id @default(uuid())
+  eventId   String
+  userId    String
+  status    RSVPStatus
+  note      String?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  event     Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([eventId])
+}
+
+enum RSVPStatus {
+  ATTENDING
+  NOT_ATTENDING
+  MAYBE
+  NO_RESPONSE
+}
+
+model Attendance {
+  id         String   @id @default(uuid())
+  eventId    String
+  teamId     String?
+  userId     String
+  status     AttendanceStatus
+  checkInAt  DateTime?
+  checkOutAt DateTime?
+  note       String?
+  createdAt  DateTime @default(now())
+
+  event      Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  team       Team?    @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([eventId])
+  @@index([userId])
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+}
+
+model GameResult {
+  id           String   @id @default(uuid())
+  eventId      String   @unique
+  homeScore    Int
+  awayScore    Int
+  overtime     Boolean  @default(false)
+  forfeit      Boolean  @default(false)
+  notes        String?
+  stats        Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  event        Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
+model Tournament {
+  id             String          @id @default(uuid())
+  organizationId String
+  name           String
+  description    String?
+  startDate      DateTime
+  endDate        DateTime
+  format         TournamentFormat
+  status         TournamentStatus @default(UPCOMING)
+  bracket        Json?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  standings      Standing[]
+
+  @@index([organizationId])
+}
+
+enum TournamentFormat {
+  SINGLE_ELIMINATION
+  DOUBLE_ELIMINATION
+  ROUND_ROBIN
+  SWISS
+}
+
+enum TournamentStatus {
+  UPCOMING
+  IN_PROGRESS
+  COMPLETED
+  CANCELED
+}
+
+model Standing {
+  id           String      @id @default(uuid())
+  tournamentId String?
+  teamId       String
+  wins         Int         @default(0)
+  losses       Int         @default(0)
+  ties         Int         @default(0)
+  points       Int         @default(0)
+  goalsFor     Int         @default(0)
+  goalsAgainst Int         @default(0)
+  rank         Int?
+
+  tournament   Tournament? @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  team         Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([tournamentId, teamId])
+  @@index([tournamentId])
+}
+
+model VolunteerSlot {
+  id          String   @id @default(uuid())
+  eventId     String
+  title       String
+  description String?
+  startTime   DateTime
+  endTime     DateTime
+  spotsNeeded Int
+  spotsFilled Int      @default(0)
+  userId      String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  event       Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([eventId])
+}
+
+model Evaluation {
+  id           String   @id @default(uuid())
+  playerId     String
+  evaluatorId  String
+  periodType   String
+  periodDate   DateTime
+  category     String
+  rating       Int
+  comments     String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  player       User     @relation("EvaluatedPlayer", fields: [playerId], references: [id], onDelete: Cascade)
+  evaluator    User     @relation("Evaluator", fields: [evaluatorId], references: [id], onDelete: Cascade)
+
+  @@index([playerId])
+  @@index([evaluatorId])
+}
+
+model Equipment {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  description    String?
+  category       String
+  quantity       Int
+  available      Int
+  condition      EquipmentCondition
+  location       String?
+  purchaseDate   DateTime?
+  purchasePrice  Float?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+
+enum EquipmentCondition {
+  EXCELLENT
+  GOOD
+  FAIR
+  POOR
+  DAMAGED
+}
+
+model RegistrationForm {
+  id             String         @id @default(uuid())
+  organizationId String
+  title          String
+  description    String?
+  seasonId       String?
+  openDate       DateTime
+  closeDate      DateTime
+  maxRegistrations Int?
+  fee            Float?
+  fields         Json
+  waiverText     String?
+  active         Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  registrations  Registration[]
+
+  @@index([organizationId])
+}
+
+model Registration {
+  id             String           @id @default(uuid())
+  formId         String
+  seasonId       String?
+  userId         String
+  status         RegistrationStatus
+  data           Json
+  waiverSigned   Boolean          @default(false)
+  waiverSignedAt DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  form           RegistrationForm @relation(fields: [formId], references: [id], onDelete: Cascade)
+  season         Season?          @relation(fields: [seasonId], references: [id], onDelete: SetNull)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payment        Payment?
+
+  @@index([formId])
+  @@index([userId])
+}
+
+enum RegistrationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WAITLISTED
+}
+
+model Payment {
+  id             String        @id @default(uuid())
+  registrationId String?       @unique
+  userId         String
+  amount         Float
+  currency       String        @default("USD")
+  status         PaymentStatus
+  stripePaymentId String?
+  paymentMethod  String?
+  description    String?
+  metadata       Json?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  registration   Registration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+  CANCELED
+}
+
+model Message {
+  id          String             @id @default(uuid())
+  senderId    String
+  subject     String?
+  body        String
+  priority    MessagePriority    @default(NORMAL)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  sender      User               @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipients  MessageRecipient[]
+  attachments MessageAttachment[]
+
+  @@index([senderId])
+  @@index([createdAt])
+}
+
+enum MessagePriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model MessageRecipient {
+  id        String   @id @default(uuid())
+  messageId String
+  userId    String
+  read      Boolean  @default(false)
+  readAt    DateTime?
+
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId, read])
+}
+
+model MessageAttachment {
+  id        String   @id @default(uuid())
+  messageId String
+  filename  String
+  path      String
+  mimeType  String
+  size      Int
+  createdAt DateTime @default(now())
+
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  link      String?
+  read      Boolean          @default(false)
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
+  @@index([createdAt])
+}
+
+enum NotificationType {
+  EVENT_REMINDER
+  PAYMENT_DUE
+  PAYMENT_RECEIVED
+  MESSAGE
+  TEAM_UPDATE
+  SCHEDULE_CHANGE
+  REGISTRATION_OPENED
+  ANNOUNCEMENT
+  OTHER
+}
+
+model Document {
+  id             String       @id @default(uuid())
+  organizationId String
+  title          String
+  description    String?
+  filename       String
+  path           String
+  mimeType       String
+  size           Int
+  category       String?
+  uploadedBy     String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
